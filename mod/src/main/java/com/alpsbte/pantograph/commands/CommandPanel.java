@@ -158,6 +158,11 @@ public final class CommandPanel {
 		this.focus(null);
 	}
 
+	/** Closes it wherever it is open. */
+	public static void hide() {
+		open = false;
+	}
+
 	private void switchTab(Tab which) {
 		tab = which;
 		this.editor = null;

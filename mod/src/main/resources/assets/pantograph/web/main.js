@@ -1,6 +1,6 @@
 // The map in the browser: shows what the mod reports about the game, and sends back what is done on the map.
 import {ApiError, get, image, post} from './api.js';
-import {MapView} from './view.js';
+import {MapView, SmoothZoom} from './view.js';
 import {TileStore} from './tiles.js';
 import {CommandPanel} from './panel.js';
 import {patternOf} from './commandtext.js';
@@ -38,6 +38,7 @@ let state = {players: []};
 let problem = null;
 let layer = null;
 let view = null;
+let zoom = null;
 let follow = true;
 /** The player's position on screen eases between the game's reports: {from, to, at}. */
 let motion = null;
@@ -98,6 +99,13 @@ function draw() {
 	}
 	view.width = width;
 	view.height = height;
+	if (follow) {
+		zoom.anchor = null;
+	}
+	zoom.step();
+	if (zoom.running) {
+		redraw();
+	}
 	const player = playerNow();
 	if (follow && player) {
 		view.setCenter(player);
@@ -106,7 +114,7 @@ function draw() {
 	context.fillStyle = '#ddd8d0';
 	context.fillRect(0, 0, width, height);
 	const fallback = info.layers.find(other => other.id === layer.fallback);
-	const shown = tiles.draw(context, view, layer, fallback);
+	const credits = tiles.draw(context, view, layer, fallback, state.regions);
 
 	const geometry = state.blocks && new BlockGeometry(view, state.blocks);
 	if (geometry && state.journeyMap) {
@@ -124,8 +132,7 @@ function draw() {
 		drawPin(menuTarget);
 	}
 	updateScale();
-	const credits = [layer, fallback].filter(other => shown.has(other) || other === layer && shown.size === 0);
-	setText($('credits'), credits.map(other => other.attribution).filter(Boolean).join(' | '));
+	setText($('credits'), credits.join(' | '));
 	$('center').setAttribute('aria-pressed', follow);
 }
 
@@ -403,9 +410,10 @@ function start(newInfo) {
 	for (const [id, key, shortcut] of [['zoom-in', 'map.zoom_in', '+'], ['zoom-out', 'map.zoom_out', '-'], ['center', 'map.center'], ['commands', 'commands.panel'], ['sidebar-toggle', 'map.sidebar']]) {
 		setTip($(id), text(key), shortcut);
 	}
-	const zoom = view?.zoom ?? (Number(localStorage.getItem('zoom')) || info.defaultZoom);
+	const start = zoom?.target ?? (Number(localStorage.getItem('zoom')) || info.defaultZoom);
 	const old = view;
-	view = new MapView(zoom, 2, info.maxZoom);
+	view = new MapView(start, 2, info.maxZoom);
+	zoom = new SmoothZoom(view);
 	if (old) {
 		view.centerX = old.centerX;
 		view.centerY = old.centerY;
@@ -587,8 +595,8 @@ function zoomAt(x, y, delta) {
 	}
 	closeMenu();
 	// While following the player, zoom on the player.
-	view.zoomAround(follow ? view.width / 2 : x, follow ? view.height / 2 : y, delta);
-	localStorage.setItem('zoom', view.zoom);
+	zoom.zoomBy(delta, follow ? null : [x, y]);
+	localStorage.setItem('zoom', zoom.target);
 	redraw();
 }
 

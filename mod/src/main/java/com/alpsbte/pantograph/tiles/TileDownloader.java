@@ -80,6 +80,8 @@ public final class TileDownloader implements AutoCloseable {
 	private final Consumer<Delivery> sink;
 
 	private final HttpClient http;
+	/** For a source without a tile server of its own; else null. */
+	private final TileMaker maker;
 	private final ExecutorService diskPool;
 	private final BlockingDeque<TileKey> netQueue = new LinkedBlockingDeque<>();
 	private final Set<TileKey> inFlight = ConcurrentHashMap.newKeySet();
@@ -102,6 +104,7 @@ public final class TileDownloader implements AutoCloseable {
 				.connectTimeout(Duration.ofSeconds(10))
 				.followRedirects(HttpClient.Redirect.NORMAL)
 				.build();
+		this.maker = source.maker(cache.root(), this.http, userAgent);
 		this.diskPool = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Pantograph tile cache").daemon().factory());
 		this.workers = new Thread[connections];
 		for (int i = 0; i < connections; i++) {
@@ -228,6 +231,10 @@ public final class TileDownloader implements AutoCloseable {
 		} catch (IOException e) {
 			cached = Optional.empty();
 		}
+		if (this.maker != null) {
+			this.make(key, cached);
+			return;
+		}
 
 		HttpRequest.Builder request = HttpRequest.newBuilder(this.source.uri(key))
 				.timeout(REQUEST_TIMEOUT)
@@ -291,6 +298,28 @@ public final class TileDownloader implements AutoCloseable {
 		// 404 and other client errors: the tile doesn't exist (e.g. beyond the server's zoom).
 		Pantograph.LOGGER.debug("Tile server answered {} for {}", status, key);
 		this.failUnlessCached(key, cached, Failure.NOT_FOUND);
+	}
+
+	private void make(TileKey key, Optional<TileDiskCache.Entry> cached) throws InterruptedException {
+		TileMaker.Result result = this.maker.make(key);
+		NativeImage image = result.data() == null ? null : decode(key, result.data());
+		if (image == null) {
+			this.failUnlessCached(key, cached, result.data() == null ? result.failure() : Failure.UNUSABLE);
+			return;
+		}
+		this.downloads.incrementAndGet();
+		if (result.complete()) {
+			try {
+				this.cache.write(key, new TileDiskCache.Entry(result.data(), Instant.now().plus(this.maker.ttl()), null, null));
+			} catch (IOException e) {
+				Pantograph.LOGGER.debug("Could not cache tile {}", key, e);
+			}
+		} else if (cached.isPresent()) {
+			// The one from before is on screen, and whole.
+			image.close();
+			return;
+		}
+		this.deliver(this.imageDelivery(key, image));
 	}
 
 	/**

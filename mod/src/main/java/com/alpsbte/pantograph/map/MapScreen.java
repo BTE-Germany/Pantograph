@@ -2,6 +2,8 @@ package com.alpsbte.pantograph.map;
 
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.browser.BrowserBridge;
+import com.alpsbte.pantograph.bteg.BteGermanySection;
+import com.alpsbte.pantograph.bteg.RegionControls;
 import com.alpsbte.pantograph.commands.Blocks;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.CommandPanel;
@@ -83,6 +85,9 @@ public final class MapScreen extends Screen {
 	/** Longest the scale bar gets, in GUI pixels (its label comes on top). */
 	private static final int SCALE_BAR_MAX = 80;
 
+	/** A press that moves less than this is a click, not a drag; in GUI pixels. */
+	private static final double CLICK_DISTANCE = 3;
+
 	private static final long NOTICE_FADE_MILLIS = 500;
 	private static final int NOTICE_ERROR = 0xD04040;
 	private static final int NOTICE_ERROR_TEXT = 0xFF8080;
@@ -94,12 +99,15 @@ public final class MapScreen extends Screen {
 	private static boolean sidebarOpen = false;
 
 	private final MapView view;
+	private final SmoothZoom zoom;
 	private Sidebar sidebar;
 	/** Credit lines of the tile sources drawn this frame, bottom right. */
 	private List<FormattedCharSequence> attributionLines = List.of();
 	private int attributionWidth = 0;
 	private boolean follow = true;
 	private boolean dragging = false;
+	/** Where the map was pressed, while that may still be a click; else null. */
+	private double[] pressed = null;
 	private Optional<PlayerLocator.Fix> fix = Optional.empty();
 	/** The open right-click menu, or null. */
 	private MapContextMenu contextMenu = null;
@@ -137,13 +145,16 @@ public final class MapScreen extends Screen {
 	private SpriteIconButton selectionClearButton;
 	private SpriteIconButton undoButton;
 	private SpriteIconButton redoButton;
+	private SpriteIconButton regionsButton;
 	private CommandPanel commandPanel;
+	private RegionControls regions;
 	/** The selection marker under the mouse, found while drawing the map. */
 	private WorldEditSelection.Marker hoveredMarker = null;
 
 	public MapScreen(double defaultZoom, double maxZoom) {
 		super(Component.translatable("pantograph.map.title"));
 		this.view = new MapView(Double.isNaN(lastZoom) ? defaultZoom : lastZoom, 2, maxZoom);
+		this.zoom = new SmoothZoom(this.view);
 	}
 
 	@Override
@@ -188,9 +199,13 @@ public final class MapScreen extends Screen {
 				() -> WorldEditCommands.run("//undo"), 0, 0));
 		this.redoButton = this.addRenderableWidget(this.iconButton("redo", Component.translatable("pantograph.commands.redo"),
 				() -> WorldEditCommands.run("//redo"), 0, 0));
+		// BTE Germany's regions.
+		this.regions = new RegionControls(this.font, this.view, this::lookAt, this::teleport);
+		this.regionsButton = this.addRenderableWidget(this.iconButton("regions", Component.translatable("pantograph.map.regions"),
+				this::openRegionsMenu, 0, 0));
 		layoutToolbar(List.of(List.of(commandsButton),
 				List.of(this.selectionTypeButton, this.selectionClearButton, this.selectionRemovePointButton),
-				List.of(this.undoButton, this.redoButton)));
+				List.of(this.undoButton, this.redoButton), List.of(this.regionsButton)));
 		this.withKey(this.undoButton, UNDO_KEY);
 		this.withKey(this.redoButton, REDO_KEY);
 		this.updateToolbar();
@@ -222,6 +237,7 @@ public final class MapScreen extends Screen {
 			// Imagery too: right under the layers it is drawn over.
 			sections.add(JourneyMapSection.create(journeyMapStatus));
 		}
+		sections.add(BteGermanySection.create());
 		sections.add(MinimapSection.create());
 		sections.add(PlayersSection.create());
 		sections.add(GridSection.create());
@@ -293,6 +309,20 @@ public final class MapScreen extends Screen {
 		this.contextMenu.anchoredTo(this.selectionTypeButton);
 	}
 
+	/** What can be done with BTE Germany's regions, and the login for it. */
+	private void openRegionsMenu() {
+		this.contextMenu = new MapContextMenu(this.font, Component.translatable("pantograph.sidebar.bteg"), this.regions.toolbarEntries(),
+				this.regionsButton.getX(), PADDING + BUTTON_SIZE + BUTTON_GAP, this.width, this.height);
+		this.contextMenu.anchoredTo(this.regionsButton);
+	}
+
+	/** Moves the map there, away from the player. */
+	private void lookAt(GeoPos pos) {
+		this.follow = false;
+		this.zoom.keepCenter();
+		this.view.setCenter(pos);
+	}
+
 	/** Adds the button's keyboard shortcut to its tooltip, in grey brackets after its name. */
 	private void withKey(SpriteIconButton button, Shortcut shortcut) {
 		this.shortcuts.put(button, shortcut);
@@ -324,7 +354,7 @@ public final class MapScreen extends Screen {
 
 	@Override
 	public void removed() {
-		lastZoom = this.view.zoom();
+		lastZoom = this.zoom.target();
 	}
 
 	/**
@@ -342,6 +372,10 @@ public final class MapScreen extends Screen {
 
 	public CommandPanel commandPanel() {
 		return this.commandPanel;
+	}
+
+	public RegionControls regions() {
+		return this.regions;
 	}
 
 	/** Where a real-world position is on this screen, in GUI units: {x, y}. */
@@ -369,6 +403,10 @@ public final class MapScreen extends Screen {
 		float tickProgress = this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		this.fix = this.minecraft.player == null ? Optional.empty() : PlayerLocator.locate(this.minecraft.player, tickProgress);
 		if (this.follow) {
+			this.zoom.keepCenter();
+		}
+		this.zoom.step(System.nanoTime());
+		if (this.follow) {
 			this.fix.ifPresent(f -> this.view.setCenter(f.pos()));
 		}
 
@@ -377,6 +415,7 @@ public final class MapScreen extends Screen {
 		MapLayer layer = Pantograph.layer();
 		MapLayer fallback = Pantograph.layers().fallbackOf(layer);
 		TileRenderer.Shown shown = TileRenderer.drawLayer(graphics, ratio, this.view, 0, 0, layer, fallback);
+		RegionControls.drawLayer(graphics, ratio, this.view, 0, 0);
 		if (Pantograph.config().journeyMap.show) {
 			JourneyMapOverlay.draw(graphics, this.view, new Matrix3x2f().scale((float) (1 / ratio)),
 					new double[] {0, 0, this.view.width(), this.view.height()}, Pantograph.config().journeyMap, true);
@@ -389,12 +428,16 @@ public final class MapScreen extends Screen {
 		this.hoveredMarker = null;
 		if (Pantograph.config().selection.show) {
 			int guiScale = this.minecraft.getWindow().getGuiScale();
-			boolean hoverable = this.contextMenu == null && !this.overPanel(mouseX, mouseY);
+			boolean hoverable = this.contextMenu == null && !this.overPanel(mouseX, mouseY) && !this.regions.editing();
 			this.hoveredMarker = SelectionOverlay.draw(graphics, this.view, new Matrix3x2f().scale((float) (1 / ratio)),
 					guiScale, new float[] {0, 0, this.width, this.height}, Pantograph.config().selection, true,
 					Math.max(2, guiScale), hoverable ? mouseX : Double.NaN, hoverable ? mouseY : Double.NaN);
 		}
-		this.layoutAttribution(String.join(" | ", shown.credits(layer, fallback, false)));
+		boolean onMap = this.contextMenu == null && !this.dragging && this.hoveredMarker == null && !this.overPanel(mouseX, mouseY)
+				&& this.getChildAt(mouseX, mouseY).isEmpty();
+		this.regions.extractMap(graphics, ratio, this.minecraft.getWindow().getGuiScale(), this.width, this.height,
+				onMap ? mouseX : Double.NaN, onMap ? mouseY : Double.NaN);
+		this.layoutAttribution(String.join(" | ", shown.credits(false)));
 	}
 
 	/** Wraps the credit into lines that fit between the scale bar and the right edge. */
@@ -447,6 +490,7 @@ public final class MapScreen extends Screen {
 			graphics.nextStratum();
 			this.commandPanel.extract(graphics, uiMouseX, uiMouseY, partialTick);
 		}
+		this.regions.extractPanels(graphics, this.panelArea(), uiMouseX, uiMouseY, partialTick);
 		Selections.Notice notice = Selections.notice();
 		if (notice != null) {
 			graphics.nextStratum();
@@ -461,6 +505,8 @@ public final class MapScreen extends Screen {
 			graphics.setTooltipForNextFrame(this.font, playerTooltip(hoveredPlayer), java.util.Optional.empty(), mouseX, mouseY);
 		} else if (this.hoveredMarker != null) {
 			graphics.setTooltipForNextFrame(this.font, SelectionOverlay.tooltip(this.hoveredMarker), java.util.Optional.empty(), mouseX, mouseY);
+		} else if (this.regions.tooltip() != null) {
+			graphics.setTooltipForNextFrame(this.font, this.regions.tooltip(), java.util.Optional.empty(), mouseX, mouseY);
 		}
 	}
 
@@ -469,19 +515,24 @@ public final class MapScreen extends Screen {
 	 * right and the scale bar and credits at the bottom.
 	 */
 	private void layoutCommandPanel() {
-		int left = 2 * PADDING + BUTTON_SIZE;
-		int right = sidebarOpen ? this.width - PADDING - Sidebar.WIDTH - 2 * BUTTON_GAP : this.width - PADDING;
-		int bottomRow = Math.max(this.font.lineHeight + 2 * PADDING, this.attributionHeight());
-		int top = PADDING + BUTTON_SIZE + 2 * BUTTON_GAP;
-		int bottom = this.height - PADDING - bottomRow - 2 * BUTTON_GAP;
-		this.commandPanel.setBounds(left, top, Math.min(CommandPanel.PREFERRED_WIDTH, right - left),
-				Math.min(CommandPanel.PREFERRED_HEIGHT, bottom - top));
+		int[] area = this.panelArea();
+		this.commandPanel.setBounds(area[0], area[1], Math.min(CommandPanel.PREFERRED_WIDTH, area[2] - area[0]),
+				Math.min(CommandPanel.PREFERRED_HEIGHT, area[3] - area[1]));
 	}
 
-	/** Whether the mouse is over the sidebar or the WorldEdit panel (not the map). */
+	/** Where panels may be: left, top, right, bottom. */
+	private int[] panelArea() {
+		int bottomRow = Math.max(this.font.lineHeight + 2 * PADDING, this.attributionHeight());
+		return new int[] {2 * PADDING + BUTTON_SIZE, PADDING + BUTTON_SIZE + 2 * BUTTON_GAP,
+				sidebarOpen ? this.width - PADDING - Sidebar.WIDTH - 2 * BUTTON_GAP : this.width - PADDING,
+				this.height - PADDING - bottomRow - 2 * BUTTON_GAP};
+	}
+
+	/** Whether the mouse is over the sidebar or a panel (not the map). */
 	private boolean overPanel(double mouseX, double mouseY) {
 		return (sidebarOpen && this.sidebar.contains(mouseX, mouseY))
-				|| (this.commandPanel != null && this.commandPanel.contains(mouseX, mouseY));
+				|| (this.commandPanel != null && this.commandPanel.contains(mouseX, mouseY))
+				|| (this.regions != null && this.regions.overPanel(mouseX, mouseY));
 	}
 
 	/**
@@ -553,7 +604,7 @@ public final class MapScreen extends Screen {
 		}
 		int textWidth = this.font.width(notice.text());
 		// Centred, but clear of the buttons on both sides of the top row; below them if it doesn't fit between them.
-		int leftEdge = this.redoButton.getRight() + 2 * PADDING;
+		int leftEdge = this.regionsButton.getRight() + 2 * PADDING;
 		int right = this.topRightX(3) - 2 * PADDING;
 		int x = Math.clamp((this.width - textWidth) / 2, leftEdge, Math.max(leftEdge, right - textWidth));
 		int y = PADDING + (BUTTON_SIZE - this.font.lineHeight) / 2 + 1;
@@ -564,6 +615,8 @@ public final class MapScreen extends Screen {
 				// Not over the panel under the toolbar: below it.
 				int[] panel = this.commandPanel.bounds();
 				y = panel[1] + panel[3] + PADDING + 3;
+			} else if (this.regions.panelBottom() > 0) {
+				y = this.regions.panelBottom() + PADDING + 3;
 			}
 		}
 		int background = (int) (alpha * 0xC0) << 24;
@@ -667,8 +720,15 @@ public final class MapScreen extends Screen {
 		if (this.commandPanel.keyPressed(event)) {
 			return true;
 		}
+		if (this.regions.keyPressed(event)) {
+			return true;
+		}
 		if (Pantograph.openMapKey().matches(event)) {
 			this.onClose();
+			return true;
+		}
+		if (event.keycode() == 'd' && modifiers(event, true, true)) {
+			this.minecraft.gui.setScreen(new DebugScreen());
 			return true;
 		}
 		// A button's shortcut does what a click would, only while the button can be used.
@@ -687,7 +747,7 @@ public final class MapScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent event) {
-		return this.commandPanel.charTyped(event) || super.charTyped(event);
+		return this.commandPanel.charTyped(event) || this.regions.charTyped(event) || super.charTyped(event);
 	}
 
 	@Override
@@ -710,7 +770,7 @@ public final class MapScreen extends Screen {
 			}
 		}
 		// The panel lies over the map and the buttons.
-		if (this.commandPanel.mouseClicked(event, doubleClick)) {
+		if (this.commandPanel.mouseClicked(event, doubleClick) || this.regions.panelPressed(event, doubleClick, this.pixelRatio())) {
 			return true;
 		}
 		boolean onButton = super.mouseClicked(event, doubleClick);
@@ -720,6 +780,9 @@ public final class MapScreen extends Screen {
 			return true;
 		}
 		if (sidebarOpen && this.sidebar.mouseClicked(event.x(), event.y(), event.button())) {
+			return true;
+		}
+		if (this.regions.mapPressed(event, doubleClick, this.pixelRatio())) {
 			return true;
 		}
 		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
@@ -732,7 +795,8 @@ public final class MapScreen extends Screen {
 				WorldEditSelection.startDrag(this.hoveredMarker);
 				return true;
 			}
-			if (doubleClick) {
+			this.pressed = new double[] {event.x(), event.y()};
+			if (doubleClick && !this.regions.editing()) {
 				this.zoomAt(event.x(), event.y(), KEY_ZOOM_STEP);
 			}
 			this.dragging = true;
@@ -752,8 +816,14 @@ public final class MapScreen extends Screen {
 			}
 			return true;
 		}
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && this.regions.mouseReleased()) {
+			return true;
+		}
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && this.dragging) {
 			this.dragging = false;
+			if (this.pressed != null) {
+				this.regions.clicked(event, this.pixelRatio());
+			}
 			return true;
 		}
 		return super.mouseReleased(event);
@@ -771,7 +841,21 @@ public final class MapScreen extends Screen {
 			}
 			return true;
 		}
+		if (this.regions.mouseDragged(event, this.pixelRatio())) {
+			return true;
+		}
 		if (this.dragging) {
+			if (this.pressed != null) {
+				// A hand isn't still while it clicks.
+				double movedX = event.x() - this.pressed[0];
+				double movedY = event.y() - this.pressed[1];
+				if (Math.hypot(movedX, movedY) < CLICK_DISTANCE) {
+					return true;
+				}
+				this.pressed = null;
+				dx = movedX;
+				dy = movedY;
+			}
 			this.contextMenu = null;
 			double ratio = this.pixelRatio();
 			this.view.pan(dx * ratio, dy * ratio);
@@ -814,6 +898,7 @@ public final class MapScreen extends Screen {
 		}
 		MapContextMenu.Entry openIn = MapContextMenu.Entry.submenu(Component.translatable("pantograph.menu.open_in"), sites);
 		List<MapContextMenu.Entry> entries = new ArrayList<>(List.of(teleport, pos1, pos2, openIn));
+		entries.addAll(this.regions.contextEntries(target, ratio));
 		entries.addAll(this.commandEntries());
 		this.contextMenu = new MapContextMenu(this.font, target, entries, (int) guiX, (int) guiY,
 				this.width, this.height);
@@ -839,10 +924,10 @@ public final class MapScreen extends Screen {
 			return;
 		}
 		double ratio = this.pixelRatio();
-		this.view.zoomAround(guiX * ratio, guiY * ratio, delta);
+		this.zoom.zoomAround(guiX * ratio, guiY * ratio, delta, System.nanoTime());
 	}
 
 	private void zoomCentered(double delta) {
-		this.view.zoomAround(this.view.width() / 2, this.view.height() / 2, delta);
+		this.zoom.zoomCentered(delta, System.nanoTime());
 	}
 }

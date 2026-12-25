@@ -144,7 +144,7 @@ public final class SelectionOverlay {
 	}
 
 	/** Even-odd scanline fill, one pixel row at a time, inside the clip. */
-	static void fill(GuiGraphicsExtractor graphics, List<float[]> polygon, float[] clip, int color) {
+	public static void fill(GuiGraphicsExtractor graphics, List<float[]> polygon, float[] clip, int color) {
 		float top = Float.MAX_VALUE;
 		float bottom = -Float.MAX_VALUE;
 		for (float[] p : polygon) {
@@ -176,7 +176,7 @@ public final class SelectionOverlay {
 	}
 
 	/** Straight lines of the given width between consecutive points (pixel units), with square joints. */
-	private static void strokes(GuiGraphicsExtractor graphics, List<float[]> points, int edges, int width, int color, float[] clip) {
+	public static void strokes(GuiGraphicsExtractor graphics, List<float[]> points, int edges, int width, int color, float[] clip) {
 		Matrix3x2fStack pose = graphics.pose();
 		float margin = width + 1;
 		for (int i = 0; i < edges; i++) {

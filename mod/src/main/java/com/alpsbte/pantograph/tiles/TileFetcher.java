@@ -32,6 +32,8 @@ public final class TileFetcher implements AutoCloseable {
 	private final String userAgent;
 	private final Semaphore connections;
 	private final HttpClient http;
+	/** For a source without a tile server of its own; else null. */
+	private final TileMaker maker;
 	private int consecutiveFailures = 0;
 	private long pausedUntilMillis = 0;
 
@@ -44,6 +46,7 @@ public final class TileFetcher implements AutoCloseable {
 				.connectTimeout(Duration.ofSeconds(10))
 				.followRedirects(HttpClient.Redirect.NORMAL)
 				.build();
+		this.maker = source.maker(cache.root(), this.http, userAgent);
 	}
 
 	/**
@@ -90,6 +93,19 @@ public final class TileFetcher implements AutoCloseable {
 	}
 
 	private Result download(TileKey key, Optional<TileDiskCache.Entry> cached) throws InterruptedException {
+		if (this.maker != null) {
+			TileMaker.Result result = this.maker.make(key);
+			if (!result.complete()) {
+				// The one from before is whole.
+				return cached.isPresent() ? new Result(cached.get().data(), null) : new Result(result.data(), result.failure());
+			}
+			try {
+				this.cache.write(key, new TileDiskCache.Entry(result.data(), Instant.now().plus(this.maker.ttl()), null, null));
+			} catch (IOException e) {
+				Pantograph.LOGGER.debug("Could not cache tile {}", key, e);
+			}
+			return new Result(result.data(), null);
+		}
 		HttpRequest.Builder request = HttpRequest.newBuilder(this.source.uri(key))
 				.timeout(REQUEST_TIMEOUT)
 				.header("User-Agent", this.userAgent)

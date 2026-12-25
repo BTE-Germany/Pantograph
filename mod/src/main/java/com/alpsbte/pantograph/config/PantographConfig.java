@@ -7,6 +7,7 @@ import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,12 +33,40 @@ public final class PantographConfig {
 	public JourneyMap journeyMap = new JourneyMap();
 	public Browser browser = new Browser();
 	public Projection projection = new Projection();
+	public VectorMaps vectorMaps = new VectorMaps();
+	public BteGermany bteGermany = new BteGermany();
 	/** Extra layers. A custom layer with a built-in id replaces the built-in one. */
 	public List<CustomLayer> customLayers = new ArrayList<>();
 
 	public static final class Downloads {
 		/** Parallel downloads per tile server. The OSM tile policy asks for at most 2. */
 		public int maxConcurrentDownloads = 2;
+	}
+
+	public static final class VectorMaps {
+		public static final String DEFAULT_SERVER = "https://tiles.dachstein.cloud";
+
+		/** Where the vector maps' styles and tiles come from (a TileServer GL). */
+		public String server = DEFAULT_SERVER;
+	}
+
+	/** The regions of BTE Germany's map. */
+	public static final class BteGermany {
+		public static final String DEFAULT_URL = "https://map.bte-germany.de";
+		public static final int MIN_REFRESH_SECONDS = 15;
+
+		/** Show the regions on the map (and ask the website for them). */
+		public boolean show = true;
+		/** Tint the regions, not only outline them. */
+		public boolean fill = true;
+		public boolean onMinimap = true;
+		/** The website; its API is under /api/mod. */
+		public String url = DEFAULT_URL;
+		/** Keycloak realm and client to log in with, instead of those the website names. For development. */
+		public String issuer = "";
+		public String clientId = "";
+		/** How often to look for changes while the regions are shown. */
+		public int refreshSeconds = 120;
 	}
 
 	public static final class CustomLayer {
@@ -49,6 +78,8 @@ public final class PantographConfig {
 		public String shortAttribution;
 		/** Tile URL with {z}, {x} and {y}. Raster XYZ tiles, 256 px, Web Mercator. */
 		public String url;
+		/** Instead of {@code url}: URL of a MapLibre style, drawn from its vector tiles. */
+		public String style;
 		public int maxZoom = 19;
 		/** Shown on the map at all times. Set it to what the tile server requires. */
 		public String attribution = "";
@@ -289,6 +320,18 @@ public final class PantographConfig {
 		}
 	}
 
+	/** The address of a server without a slash at the end, or {@code fallback} if it isn't one. */
+	public static String webAddress(String url, String fallback) {
+		String address = url == null ? "" : url.strip().replaceAll("/+$", "");
+		try {
+			URI uri = URI.create(address);
+			boolean web = "https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme());
+			return web && uri.getHost() != null && uri.getQuery() == null && uri.getFragment() == null && uri.getUserInfo() == null ? address : fallback;
+		} catch (IllegalArgumentException e) {
+			return fallback;
+		}
+	}
+
 	/** Fills in sections that are missing from the file and clamps values to sane ranges. */
 	private void sanitize() {
 		if (this.layer == null || this.layer.isBlank()) this.layer = "osm";
@@ -297,6 +340,15 @@ public final class PantographConfig {
 		if (this.map == null) this.map = new MapSettings();
 		if (this.projection == null) this.projection = new Projection();
 		if (this.projection.servers == null) this.projection.servers = new LinkedHashMap<>();
+
+		if (this.vectorMaps == null) this.vectorMaps = new VectorMaps();
+		this.vectorMaps.server = webAddress(this.vectorMaps.server, VectorMaps.DEFAULT_SERVER);
+
+		if (this.bteGermany == null) this.bteGermany = new BteGermany();
+		this.bteGermany.url = webAddress(this.bteGermany.url, BteGermany.DEFAULT_URL);
+		this.bteGermany.issuer = webAddress(this.bteGermany.issuer, "");
+		this.bteGermany.clientId = this.bteGermany.clientId == null ? "" : this.bteGermany.clientId.strip();
+		this.bteGermany.refreshSeconds = Math.clamp(this.bteGermany.refreshSeconds, BteGermany.MIN_REFRESH_SECONDS, 3600);
 
 		this.downloads.maxConcurrentDownloads = Math.clamp(this.downloads.maxConcurrentDownloads, 1, 8);
 		this.customLayers.removeIf(java.util.Objects::isNull);

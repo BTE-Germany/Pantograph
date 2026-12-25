@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.minimap;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.bteg.RegionControls;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.grid.GridOverlay;
@@ -155,8 +156,11 @@ public final class Minimap implements HudElement {
 		}
 		TileRenderer.Shown shown = TileRenderer.drawLayer(graphics, ratio, this.view,
 				(float) (centerX - side / 2), (float) (centerY - side / 2), layer, fallback);
+		if (Pantograph.config().bteGermany.onMinimap) {
+			RegionControls.drawLayer(graphics, ratio, this.view, (float) (centerX - side / 2), (float) (centerY - side / 2));
+		}
 		pose.popMatrix();
-		return shown.credits(layer, fallback, true);
+		return shown.credits(true);
 	}
 
 	/** The other players' heads, smaller than on the full map and without names. */

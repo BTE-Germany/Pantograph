@@ -7,6 +7,7 @@ import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.Selections;
+import com.alpsbte.pantograph.tiles.Credit;
 import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
 import com.alpsbte.pantograph.commands.ServerCompletions;
@@ -27,6 +28,7 @@ import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
@@ -270,8 +272,12 @@ public final class BrowserBridge {
 		try {
 			executor.execute(() -> {
 				try {
-					TileFetcher.Result result = WebMap.tile(tile, wanted);
+					WebMap.Tile found = WebMap.tile(tile, wanted);
+					TileFetcher.Result result = found == null ? null : found.result();
 					if (result != null && result.data() != null) {
+						// Headers are ASCII, the credits aren't.
+						exchange.getResponseHeaders().set("X-Credits", URLEncoder.encode(
+								String.join("\n", found.credits().stream().map(Credit::full).toList()), StandardCharsets.UTF_8).replace("+", "%20"));
 						respond(exchange, 200, TileFetcher.contentType(result.data()), result.data());
 					} else {
 						// Nobody reads the answer if it isn't wanted anymore.

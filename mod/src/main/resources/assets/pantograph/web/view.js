@@ -84,3 +84,49 @@ export class MapView {
 		return Math.cos(latitudeOf(this.centerY) * Math.PI / 180) * 2 * Math.PI * 6378137 / this.worldSize;
 	}
 }
+
+const EASE_MILLIS = 70;
+const MAX_FRAME_MILLIS = 50;
+const DONE = 0.0005;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Zooms a view smoothly: a port of the mod's SmoothZoom. Without an anchor the center stays in place. */
+export class SmoothZoom {
+	anchor = null;
+	lastFrame = 0;
+
+	constructor(view) {
+		this.view = view;
+		this.target = view.zoom;
+	}
+
+	get running() {
+		return this.view.zoom !== this.target;
+	}
+
+	zoomBy(delta, anchor) {
+		if (!this.running) {
+			this.lastFrame = performance.now();
+		}
+		this.target = clamp(this.target + delta, this.view.minZoom, this.view.maxZoom);
+		this.anchor = anchor;
+	}
+
+	/** Moves the view on; once per frame, before drawing. */
+	step() {
+		if (!this.running) {
+			return;
+		}
+		const now = performance.now();
+		const millis = clamp(now - this.lastFrame, 0, MAX_FRAME_MILLIS);
+		this.lastFrame = now;
+		const left = this.target - this.view.zoom;
+		const delta = left * (1 - Math.exp(-millis / EASE_MILLIS));
+		const arrived = reducedMotion.matches || Math.abs(left - delta) < DONE;
+		const [x, y] = this.anchor ?? [this.view.width / 2, this.view.height / 2];
+		this.view.zoomAround(x, y, arrived ? left : delta);
+		if (arrived) {
+			this.view.zoom = this.target;
+		}
+	}
+}

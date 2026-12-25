@@ -60,8 +60,35 @@ screen always shows the credit of every source on screen.
 - **Sentinel-2 cloudless 2025**: by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025), released
   under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Commercial use needs a license from
   [EOX](https://cloudless.eox.at).
-- **basemap.at standard map and Orthofoto**: Datenquelle: basemap.at, licensed under
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- **swisstopo national maps (Landeskarten) and SWISSIMAGE**: © Data: swisstopo, free geodata of the Swiss
-  Confederation (no registration; desktop applications count as fair use), subject to the
-  [terms of use](https://www.geo.admin.ch/en/general-terms-of-use-fsdi).
+- **Map Germany (basemap.de Web Raster)**: © GeoBasis-DE / BKG, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The map of Germany's federal and state survey offices.
+- **BTE Germany Dark, BTE Germany Mono and BTE Light**: styles by BuildTheEarth Germany e.V., drawn by the mod from vector
+  tiles of tiles.dachstein.cloud in the [OpenMapTiles](https://openmaptiles.org) schema. © MapTiler,
+  © OpenStreetMap contributors. The styles' fonts and icons are downloaded at runtime too.
+- **Orthophoto Germany**: the open orthophotos of the 16 states' survey offices, each asked only for its own state. "dl-de" is the
+  [Data licence Germany](https://www.govdata.de/dl-de/by-2-0) (by: with attribution, [zero](https://www.govdata.de/dl-de/zero-2-0): without conditions).
+
+  | State | Credit and licence |
+  | --- | --- |
+  | Baden-Württemberg | LGL-BW, dl-de/by-2-0, [www.lgl-bw.de](https://www.lgl-bw.de) |
+  | Bavaria | © Bayerische Vermessungsverwaltung, CC BY 4.0 |
+  | Berlin | Geoportal Berlin, dl-de/zero-2-0 |
+  | Brandenburg | © GeoBasis-DE/LGB, dl-de/by-2-0 |
+  | Bremen | Landesamt GeoInformation Bremen, CC BY 4.0 |
+  | Hamburg | Freie und Hansestadt Hamburg, LGV, dl-de/by-2-0 |
+  | Hesse | © HVBG Hessen |
+  | Mecklenburg-Western Pomerania | © GeoBasis-DE/M-V, CC BY 4.0 |
+  | Lower Saxony | LGLN, CC BY 4.0 |
+  | North Rhine-Westphalia | Geobasis NRW, dl-de/zero-2-0 |
+  | Rhineland-Palatinate | © GeoBasis-DE / LVermGeoRP, dl-de/by-2-0, [www.lvermgeo.rlp.de](https://www.lvermgeo.rlp.de) |
+  | Saarland | © GeoBasis DE/LVGL-SL, dl-de/by-2-0 |
+  | Saxony | © GeoSN, dl-de/by-2-0 |
+  | Saxony-Anhalt | © GeoBasis-DE / LVermGeo ST, dl-de/by-2-0 |
+  | Schleswig-Holstein | © GeoBasis-DE/LVermGeo SH, CC BY 4.0 |
+  | Thuringia | © GDI-Th, CC BY 4.0 |
+
+## Borders of the German states
+
+`assets/pantograph/geo/german_states.json` in the mod jar is derived from the *Verwaltungsgebiete 1:1 000 000 (VG1000)*:
+© GeoBasis-DE / BKG, licensed under [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0). Changed: only the states' borders, simplified and
+converted to longitude and latitude.

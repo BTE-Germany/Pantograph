@@ -30,6 +30,12 @@ fabricApi {
 	}
 }
 
+sourceSets {
+	// Stand-ins for servers, used by the unit tests and the client game tests.
+	test.java.srcDir 'src/fakes/java'
+	gametest.java.srcDir 'src/fakes/java'
+}
+
 repositories {
 	maven {
 		// terracore and PorkLib, which it uses.

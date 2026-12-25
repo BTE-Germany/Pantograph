@@ -35,11 +35,12 @@ export async function image(path) {
 }
 
 /**
- * A tile's image as a Blob; null with the status if there is none.
+ * A tile's image as a Blob and whom to credit for it; null with the status if there is none.
  *
  * @param request {page, number, wanted}: tells the mod which earlier requests it can drop (see TileRequests there)
  */
 export async function tile(layer, key, request, signal) {
 	const response = await fetch(`/v1/map/tiles/${encodeURIComponent(layer)}/${key.z}/${key.x}/${key.y}?${new URLSearchParams(request)}`, {headers: HEADERS, signal});
-	return {status: response.status, blob: response.ok ? await response.blob() : null};
+	const credits = decodeURIComponent(response.headers.get('X-Credits') ?? '').split('\n').filter(Boolean);
+	return {status: response.status, blob: response.ok ? await response.blob() : null, credits};
 }

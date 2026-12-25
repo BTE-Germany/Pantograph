@@ -3,13 +3,14 @@
 	"id": "pantograph",
 	"version": "${version}",
 	"name": "Pantograph",
-	"description": "A map and minimap of your real world position on BuildTheEarth servers. Teleport, make WorldEdit selections and run commands directly on the map.",
+	"description": "BTE Germany's edition of Pantograph: a map and minimap of your real world position on BuildTheEarth servers, with German maps and aerial images. Create and edit BTE Germany's regions, teleport, make WorldEdit selections and run commands directly on the map.",
 	"authors": [
-		"Alps BTE"
+		"Alps BTE",
+		"BTE Germany"
 	],
 	"contact": {
-		"sources": "https://github.com/AlpsBTE/Pantograph",
-		"issues": "https://github.com/AlpsBTE/Pantograph/issues"
+		"sources": "https://github.com/BTE-Germany/Pantograph",
+		"issues": "https://github.com/BTE-Germany/Pantograph/issues"
 	},
 	"license": "MIT",
 	"icon": "assets/pantograph/icon.png",

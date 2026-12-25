@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.browser;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.bteg.Regions;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.alpsbte.pantograph.commands.WorldEditOperation;
@@ -23,8 +24,10 @@ import com.alpsbte.pantograph.selection.SelectionOverlay;
 import com.alpsbte.pantograph.selection.WorldEditSelection;
 import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
+import com.alpsbte.pantograph.tiles.Credit;
 import com.alpsbte.pantograph.tiles.GeoBounds;
 import com.alpsbte.pantograph.tiles.MapLayer;
+import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
 import com.alpsbte.pantograph.tiles.TileKey;
 import com.google.gson.JsonArray;
@@ -141,11 +144,14 @@ final class WebMap {
 
 	// Tiles
 
+	/** A tile and whom to credit for it. */
+	record Tile(TileFetcher.Result result, List<Credit> credits) {}
+
 	/**
 	 * The tile at {@code <layer id>/<z>/<x>/<y>}; null if there is no such layer or tile, or it isn't wanted anymore.
 	 * Blocks; not on the render thread.
 	 */
-	static TileFetcher.Result tile(String path, BooleanSupplier wanted) throws InterruptedException {
+	static Tile tile(String path, BooleanSupplier wanted) throws InterruptedException {
 		String[] parts = path.split("/");
 		if (parts.length < 4) {
 			return null;
@@ -159,20 +165,40 @@ final class WebMap {
 		}
 		// A custom layer's id may contain slashes.
 		String id = String.join("/", List.of(parts).subList(0, n - 3));
-		MapLayer layer = Pantograph.layers().get(id);
+		// The regions lie over the page's layer; it asks for them as for one.
+		boolean regions = id.startsWith(Regions.LAYER_PREFIX);
+		MapLayer layer = regions ? Regions.layer() : Pantograph.layers().get(id);
+		if (layer == null) {
+			return null;
+		}
 		if (!layer.id().equals(id) || key.z() < 0 || key.z() > layer.source().maxZoom()) {
 			return null;
 		}
 		int perSide = TileKey.tilesPerSide(key.z());
-		if (key.x() < 0 || key.y() < 0 || key.x() >= perSide || key.y() >= perSide || !layer.covers(key)) {
+		if (key.x() < 0 || key.y() < 0 || key.x() >= perSide || key.y() >= perSide) {
 			return null;
+		}
+		if (!layer.covers(key)) {
+			// The page knows the bounds, but not what is in them. Nor should it look for a tile further up.
+			return new Tile(new TileFetcher.Result(null, TileDownloader.Failure.UNUSABLE), List.of());
 		}
 		TileFetcher fetcher;
 		synchronized (fetchers) {
+			if (regions && !fetchers.containsKey(id)) {
+				// They have changed, and with them their layer.
+				fetchers.entrySet().removeIf(entry -> {
+					boolean old = entry.getKey().startsWith(Regions.LAYER_PREFIX);
+					if (old) {
+						entry.getValue().close();
+					}
+					return old;
+				});
+			}
 			fetcher = fetchers.computeIfAbsent(id, unused -> new TileFetcher(layer.source(), Pantograph.tileCache(layer.source()),
-					Pantograph.config().downloads.maxConcurrentDownloads, Pantograph.userAgent()));
+					layer.source().connections(Pantograph.config().downloads.maxConcurrentDownloads), Pantograph.userAgent()));
 		}
-		return fetcher.fetch(key, wanted);
+		TileFetcher.Result result = fetcher.fetch(key, wanted);
+		return result == null ? null : new Tile(result, layer.source().credits(key));
 	}
 
 	/** Closes the connections to the tile servers; they are opened again when needed (with the current layers). */
@@ -199,6 +225,7 @@ final class WebMap {
 			entry.addProperty("id", layer.id());
 			entry.addProperty("name", layer.name());
 			entry.addProperty("description", layer.description());
+			entry.addProperty("minZoom", layer.source().minZoom());
 			entry.addProperty("maxZoom", layer.source().maxZoom());
 			entry.addProperty("attribution", layer.source().attribution());
 			entry.addProperty("whiteIsNoData", layer.source().whiteIsNoData());
@@ -289,6 +316,15 @@ final class WebMap {
 			JsonObject entry = new JsonObject();
 			entry.addProperty("opacity", Pantograph.config().journeyMap.opacity / 100.0);
 			json.add("journeyMap", entry);
+		}
+		Regions.refresh();
+		MapLayer regions = Regions.layer();
+		if (regions != null) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("id", regions.id());
+			entry.addProperty("minZoom", regions.source().minZoom());
+			entry.addProperty("maxZoom", regions.source().maxZoom());
+			json.add("regions", entry);
 		}
 		json.addProperty("settings", settings().get("revision").getAsInt());
 

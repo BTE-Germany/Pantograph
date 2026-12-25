@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph;
 
 import com.alpsbte.pantograph.browser.BrowserBridge;
+import com.alpsbte.pantograph.bteg.Regions;
 import com.alpsbte.pantograph.browser.StreetViewSync;
 import com.alpsbte.pantograph.command.PantographCommand;
 import com.alpsbte.pantograph.commands.CommandLibrary;
@@ -17,9 +18,15 @@ import com.alpsbte.pantograph.tiles.TileDiskCache;
 import com.alpsbte.pantograph.tiles.TileSource;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -46,7 +53,7 @@ public final class Pantograph implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("Pantograph");
 
 	private static final String VERSION = versionOf(MOD_ID);
-	private static final String SOURCES_URL = "https://github.com/AlpsBTE/Pantograph";
+	private static final String SOURCES_URL = "https://github.com/BTE-Germany/Pantograph";
 
 	private static KeyMapping openMapKey;
 	private static KeyMapping toggleMinimapKey;
@@ -64,6 +71,7 @@ public final class Pantograph implements ClientModInitializer {
 		config = PantographConfig.load(configFile());
 		layers = MapLayers.from(config);
 		library = CommandLibrary.load(libraryFile());
+		Regions.configure(config.bteGermany);
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 		openMapKey = KeyMappingHelper.registerKeyMapping(
@@ -102,6 +110,7 @@ public final class Pantograph implements ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> BrowserBridge.configure(config.browser));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
 			BrowserBridge.stop();
+			Regions.close();
 			closeTiles();
 			JourneyMapOverlay.close();
 		});
@@ -174,8 +183,8 @@ public final class Pantograph implements ClientModInitializer {
 	public static TileTextures tiles(MapLayer layer) {
 		return tiles.computeIfAbsent(layer.id(), id -> {
 			TileSource source = layer.source();
-			return new TileTextures(source, tileCache(source), config.downloads.maxConcurrentDownloads, userAgent(),
-					config.map.maxLoadedTiles);
+			return new TileTextures(source, tileCache(source), source.connections(config.downloads.maxConcurrentDownloads), userAgent(),
+					source.drawn() == null ? config.map.maxLoadedTiles : Math.max(64, config.map.maxLoadedTiles / 2)); // twice the size
 		});
 	}
 
@@ -193,6 +202,7 @@ public final class Pantograph implements ClientModInitializer {
 		config = PantographConfig.load(configFile());
 		layers = MapLayers.from(config);
 		library = CommandLibrary.load(libraryFile());
+		Regions.configure(config.bteGermany);
 		closeTiles();
 		BrowserBridge.closeTiles();
 		BrowserBridge.configure(config.browser);
@@ -201,9 +211,44 @@ public final class Pantograph implements ClientModInitializer {
 		}
 	}
 
+	/** Frees the tile textures of one layer. */
+	public static void closeTiles(String layerId) {
+		TileTextures textures = tiles.remove(layerId);
+		if (textures != null) {
+			textures.close();
+		}
+	}
+
 	private static void closeTiles() {
 		tiles.values().forEach(TileTextures::close);
 		tiles.clear();
+	}
+
+	/** Deletes the map tiles (and what vector tiles are drawn from) kept on disk; they are loaded again when needed. */
+	public static void clearTileCache() {
+		closeTiles();
+		BrowserBridge.closeTiles();
+		Path cache = FabricLoader.getInstance().getGameDir().resolve("cache").resolve(MOD_ID);
+		Thread.ofVirtual().name("Pantograph cache").start(() -> {
+			for (String folder : List.of("tiles", "vector-data")) {
+				deleteFolder(cache.resolve(folder));
+			}
+		});
+	}
+
+	private static void deleteFolder(Path folder) {
+		if (!Files.isDirectory(folder)) {
+			return;
+		}
+		// Deepest first; links aren't followed.
+		try (Stream<Path> files = Files.walk(folder)) {
+			for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+				Files.deleteIfExists(file);
+			}
+		} catch (IOException | UncheckedIOException e) {
+			// A tile being written right now, for example.
+			LOGGER.warn("Could not delete all cached tiles: {}", e.toString());
+		}
 	}
 
 	/** Identifies the application, as the OSM tile usage policy requires. */

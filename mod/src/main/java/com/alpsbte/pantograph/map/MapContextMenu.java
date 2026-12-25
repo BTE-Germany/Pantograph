@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack;
  * sections. Positioned at the click, moved inside the screen if it would stick out. An entry can open a submenu
  * beside it, on hover or click. GUI units throughout.
  */
-final class MapContextMenu {
+public final class MapContextMenu {
 
 	/**
 	 * @param label          text of the entry
@@ -25,24 +25,24 @@ final class MapContextMenu {
 	 * @param tooltip        shown while hovered, if usable; null for none
 	 * @param submenu        entries of the submenu this entry opens; null for none
 	 */
-	record Entry(Component label, Component disabledReason, Runnable action, ItemStack icon, Component tooltip,
+	public record Entry(Component label, Component disabledReason, Runnable action, ItemStack icon, Component tooltip,
 			List<Entry> submenu) {
 
-		Entry(Component label, Component disabledReason, Runnable action) {
+		public Entry(Component label, Component disabledReason, Runnable action) {
 			this(label, disabledReason, action, ItemStack.EMPTY, null);
 		}
 
-		Entry(Component label, Component disabledReason, Runnable action, ItemStack icon, Component tooltip) {
+		public Entry(Component label, Component disabledReason, Runnable action, ItemStack icon, Component tooltip) {
 			this(label, disabledReason, action, icon, tooltip, null);
 		}
 
 		/** A section header: a line and a dim title, not clickable. */
-		static Entry header(Component title) {
+		public static Entry header(Component title) {
 			return new Entry(title, null, null, ItemStack.EMPTY, null);
 		}
 
 		/** An entry that opens a submenu beside it. */
-		static Entry submenu(Component label, List<Entry> entries) {
+		public static Entry submenu(Component label, List<Entry> entries) {
 			return new Entry(label, null, null, ItemStack.EMPTY, null, entries);
 		}
 

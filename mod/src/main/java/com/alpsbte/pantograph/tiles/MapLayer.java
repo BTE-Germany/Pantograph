@@ -14,11 +14,6 @@ public record MapLayer(String id, String name, String description, TileSource so
 
 	/** Whether the tile has any imagery in this layer. */
 	public boolean covers(TileKey key) {
-		return this.bounds == null || this.bounds.intersects(GeoBounds.ofTile(key));
-	}
-
-	/** Whether the tile is completely inside this layer's coverage. */
-	public boolean coversFully(TileKey key) {
-		return this.bounds == null || this.bounds.contains(GeoBounds.ofTile(key));
+		return (this.bounds == null || this.bounds.intersects(GeoBounds.ofTile(key))) && this.source.has(key);
 	}
 }
