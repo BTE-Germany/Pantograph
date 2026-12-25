@@ -1,0 +1,94 @@
+# Builds and tests every push and pull request. A tag like v1.2.3 also publishes a release, with the notes from
+# CHANGELOG.md; the version comes from mod_version in gradle.properties.
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # First, so a release that can't be published fails right away.
+      - name: Check the version and write the release notes
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but mod_version in gradle.properties is $version"
+            exit 1
+          fi
+          mkdir -p build/release
+          tr -d '\r' < CHANGELOG.md | awk -v heading="## $version" '$0 == heading {found = 1; next} /^## / {found = 0} found' > build/release/notes.md
+          if ! grep -q '[^[:space:]]' build/release/notes.md; then
+            echo "::error::CHANGELOG.md has no section \"## $version\""
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # The client game tests (:mod:runClientGameTest) aren't part of this: they need the live map servers.
+      - name: Build and test
+        run: ./gradlew build --stacktrace
+
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: '*/build/reports/tests/'
+          if-no-files-found: ignore
+
+      - name: Collect the jars
+        run: |
+          mkdir -p build/release
+          cp mod/build/libs/pantograph-*.jar plugin/build/libs/pantograph-plugin-*.jar build/release/
+          ls -l build/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pantograph
+          path: build/release/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pantograph
+          path: release
+
+      # A version like 1.2.0-beta.1 becomes a pre-release.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" release/*.jar --verify-tag \
+            --title "Pantograph ${GITHUB_REF_NAME#v} – BTE Germany Edition" --notes-file release/notes.md "${prerelease[@]}"
