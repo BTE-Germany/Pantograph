@@ -57,7 +57,7 @@ final class MapApi {
 	}
 
 	/** @param regions null if they are still the ones with the {@code etag} asked with */
-	record Listing(List<Region> regions, String etag) {}
+	record Listing(RegionIndex regions, String etag) {}
 
 	/** @param username may be null */
 	record Profile(String username, boolean canCreate, boolean canEditAll) {}
@@ -93,7 +93,7 @@ final class MapApi {
 			for (JsonElement region : json(response).getAsJsonArray("regions")) {
 				regions.add(region(region.getAsJsonObject()));
 			}
-			return new Listing(List.copyOf(regions), response.headers().firstValue("ETag").orElse(null));
+			return new Listing(new RegionIndex(regions), response.headers().firstValue("ETag").orElse(null));
 		}).exceptionally(MapApi::fail);
 	}
 
@@ -162,7 +162,12 @@ final class MapApi {
 		throw Failure.of(error);
 	}
 
-	private static JsonObject json(HttpResponse<byte[]> response) {
+	static JsonObject json(HttpResponse<byte[]> response) {
+		return JsonParser.parseString(new String(body(response), StandardCharsets.UTF_8)).getAsJsonObject();
+	}
+
+	/** Unpacked. */
+	static byte[] body(HttpResponse<byte[]> response) {
 		byte[] body = response.body();
 		if (body.length > 2 && (body[0] & 0xFF) == 0x1F && (body[1] & 0xFF) == 0x8B) {
 			try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(body))) {
@@ -171,7 +176,7 @@ final class MapApi {
 				throw new UncheckedIOException(e);
 			}
 		}
-		return JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
+		return body;
 	}
 
 	private static RegionDetails details(HttpResponse<byte[]> response) {
@@ -180,7 +185,7 @@ final class MapApi {
 		json.getAsJsonArray("builders").forEach(builder -> builders.add(builder.getAsString()));
 		return new RegionDetails(region(json), string(json, "state"), string(json, "address"), json.get("area").getAsDouble(),
 				json.get("buildings").isJsonNull() ? 0 : json.get("buildings").getAsInt(), string(json, "description"), string(json, "creator"),
-				List.copyOf(builders), json.get("canEdit").getAsBoolean());
+				List.copyOf(builders), json.get("canEdit").getAsBoolean(), null, null);
 	}
 
 	private static Region region(JsonObject json) {
@@ -210,7 +215,7 @@ final class MapApi {
 	}
 
 	/** Null if there is none, or it is blank. */
-	private static String string(JsonObject json, String name) {
+	static String string(JsonObject json, String name) {
 		JsonElement value = json.get(name);
 		return value == null || !value.isJsonPrimitive() || value.getAsString().isBlank() ? null : value.getAsString();
 	}

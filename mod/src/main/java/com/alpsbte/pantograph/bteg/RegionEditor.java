@@ -171,8 +171,14 @@ final class RegionEditor {
 		if (count >= 3) {
 			title = title.copy().append(Component.literal("  " + area(RegionGeometry.area(draft.points()))).withStyle(ChatFormatting.GRAY));
 		}
-		Component hint = this.hint();
-		boolean warning = plotConflict || draft.closed() && draft.problem() != null;
+		// It goes to buildtheearth.net, for one of the player's build teams there.
+		boolean abroad = draft.region() == null && draft.closed() && Regions.abroad(draft.points());
+		Component noTeam = abroad ? Regions.worldCreateUnavailableReason() : null;
+		boolean connect = noTeam != null && Regions.canConnectWorld();
+		Component team = abroad && noTeam == null ? Component.translatable("pantograph.bteg.world.team", Regions.team().name())
+				: connect ? Component.translatable("pantograph.bteg.world.connect") : null;
+		Component hint = noTeam != null && draft.problem() == null ? noTeam : this.hint();
+		boolean warning = plotConflict || draft.closed() && draft.problem() != null || noTeam != null;
 
 		boolean armed = System.currentTimeMillis() < this.discardUntil;
 		Component save = Component.translatable(saving ? "pantograph.bteg.edit.saving" : plotConflict ? "pantograph.bteg.edit.save_anyway" : "pantograph.bteg.edit.save");
@@ -186,7 +192,8 @@ final class RegionEditor {
 		int inner = Math.min(right - left - 2 * PADDING, Math.max(buttons, 260));
 		List<FormattedCharSequence> lines = this.font.split(hint, inner);
 		int width = inner + 2 * PADDING;
-		int height = 2 * PADDING + this.font.lineHeight + 3 + lines.size() * this.font.lineHeight + 5 + BUTTON_HEIGHT;
+		int teamHeight = team == null ? 0 : BUTTON_HEIGHT + 4;
+		int height = 2 * PADDING + this.font.lineHeight + 3 + lines.size() * this.font.lineHeight + 5 + teamHeight + BUTTON_HEIGHT;
 		int x = left + (right - left - width) / 2;
 		int y = bottom - height;
 		this.bar = new int[] {x, y, width, height};
@@ -200,8 +207,16 @@ final class RegionEditor {
 			top += this.font.lineHeight;
 		}
 		top += 5;
+		if (team != null) {
+			Component label = Component.literal(Ui.fit(this.font, team.getString(), inner - 12));
+			// The label as it is, for finding the button by its translation key.
+			boolean fits = this.font.width(team) <= inner - 12;
+			this.button(graphics, fits ? team : label, x + PADDING, top, Ui.buttonWidth(this.font, fits ? team : label), !saving, connect, mouseX, mouseY,
+					connect ? Regions::connectWorld : Regions::nextTeam);
+			top += teamHeight;
+		}
 		int buttonLeft = x + PADDING;
-		this.button(graphics, save, buttonLeft, top, saveWidth, !saving && draft.closed() && draft.problem() == null && (draft.region() == null || draft.changed()),
+		this.button(graphics, save, buttonLeft, top, saveWidth, !saving && draft.closed() && draft.problem() == null && noTeam == null && (draft.region() == null || draft.changed()),
 				true, mouseX, mouseY, this::save);
 		buttonLeft += saveWidth + 4;
 		this.button(graphics, undo, buttonLeft, top, undoWidth, !saving && draft.canUndo(), false, mouseX, mouseY, this::undo);
@@ -405,6 +420,9 @@ final class RegionEditor {
 
 	private void save() {
 		if (saving || !draft.closed() || draft.problem() != null || draft.region() != null && !draft.changed()) {
+			return;
+		}
+		if (draft.region() == null && Regions.abroad(draft.points()) && Regions.worldCreateUnavailableReason() != null) {
 			return;
 		}
 		RegionDraft saved = draft;

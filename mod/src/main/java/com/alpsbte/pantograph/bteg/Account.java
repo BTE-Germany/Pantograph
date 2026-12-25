@@ -48,6 +48,10 @@ final class Account implements AutoCloseable {
 	static final String LOGIN_CANCELLED = "LOGIN_CANCELLED";
 	static final String LOGIN_TIMEOUT = "LOGIN_TIMEOUT";
 	static final String LOGIN_FAILED = "LOGIN_FAILED";
+	/** The same for {@link #providerToken}: the player hasn't connected the provider to their account. */
+	static final String PROVIDER_NOT_LINKED = "WORLD_NOT_LINKED";
+	/** Keycloak isn't set up to hand out the provider's tokens to the mod. */
+	static final String PROVIDER_NOT_ALLOWED = "WORLD_NOT_ALLOWED";
 
 	private static final Duration LOGIN_TIME = Duration.ofMinutes(5);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
@@ -95,9 +99,11 @@ final class Account implements AutoCloseable {
 	/**
 	 * Has the player log in in their browser.
 	 *
-	 * @param browser opens a page
+	 * @param provider the identity provider to log in with (its alias in Keycloak), even if the browser is still logged in; or
+	 *                 null to let the player choose
+	 * @param browser  opens a page
 	 */
-	CompletableFuture<Void> login(Consumer<URI> browser) {
+	CompletableFuture<Void> login(String provider, Consumer<URI> browser) {
 		CompletableFuture<String> code = new CompletableFuture<>();
 		synchronized (this) {
 			if (this.pendingCode != null) {
@@ -107,7 +113,7 @@ final class Account implements AutoCloseable {
 		}
 		return this.inBackground(() -> {
 			try {
-				this.logIn(browser, code);
+				this.logIn(provider, browser, code);
 				return null;
 			} finally {
 				synchronized (this) {
@@ -127,7 +133,7 @@ final class Account implements AutoCloseable {
 		}
 	}
 
-	private void logIn(Consumer<URI> browser, CompletableFuture<String> code) throws IOException, InterruptedException {
+	private void logIn(String identityProvider, Consumer<URI> browser, CompletableFuture<String> code) throws IOException, InterruptedException {
 		Provider provider = this.provider();
 		String verifier = random(32);
 		String state = random(24);
@@ -145,6 +151,10 @@ final class Account implements AutoCloseable {
 			query.put("state", state);
 			query.put("code_challenge", challenge(verifier));
 			query.put("code_challenge_method", "S256");
+			if (identityProvider != null) {
+				query.put("kc_idp_hint", identityProvider);
+				query.put("prompt", "login");
+			}
 			String separator = provider.authorize().getQuery() == null ? "?" : "&";
 			browser.accept(URI.create(provider.authorize() + separator + form(query)));
 
@@ -206,6 +216,43 @@ final class Account implements AutoCloseable {
 	/** A token to act as the player with. Fails with {@link #LOGIN_REQUIRED} if they aren't logged in (anymore). */
 	CompletableFuture<String> accessToken() {
 		return this.inBackground(this::validToken);
+	}
+
+	/**
+	 * The player's token at an identity provider they are connected to, which Keycloak keeps ("Store tokens") and renews. Needs
+	 * the role "read-token" of Keycloak's client "broker", and in newer versions that the mod's client may have it, too.
+	 */
+	CompletableFuture<String> providerToken(String alias) {
+		return this.inBackground(() -> {
+			String token = this.validToken();
+			URI uri = safe(this.provider().issuer() + "/broker/" + URLEncoder.encode(alias, StandardCharsets.UTF_8) + "/token");
+			HttpResponse<String> response = this.http.send(HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT)
+					.header("User-Agent", this.settings.userAgent()).header("Accept", "application/json").header("Authorization", "Bearer " + token)
+					.GET().build(), HttpResponse.BodyHandlers.ofString());
+			String answer = "Keycloak answered " + response.statusCode() + " for " + alias;
+			switch (response.statusCode()) {
+				case 200 -> {
+					return JsonParser.parseString(response.body()).getAsJsonObject().get("access_token").getAsString();
+				}
+				case 400 -> {
+					if (response.body().contains("not associated")) {
+						throw new MapApi.Failure(PROVIDER_NOT_LINKED, answer);
+					}
+					// "Invalid token", or the provider's tokens aren't kept.
+					this.refused(token);
+					throw new MapApi.Failure(PROVIDER_NOT_ALLOWED, answer + ": " + response.body());
+				}
+				case 401, 403 -> throw new MapApi.Failure(PROVIDER_NOT_ALLOWED, answer + ": " + response.body());
+				// None kept since the player last logged in with it, or it can't be renewed anymore.
+				case 404, 502 -> throw new MapApi.Failure(WorldApi.LOGIN_EXPIRED, answer);
+				default -> throw new IOException(answer);
+			}
+		});
+	}
+
+	/** Where the player connects identity providers to their account. */
+	CompletableFuture<URI> linkedAccountsPage() {
+		return this.inBackground(() -> safe(this.provider().issuer() + "/account/account-security/linked-accounts"));
 	}
 
 	/** One at a time: Keycloak may accept each refresh token only once. */

@@ -54,9 +54,13 @@ public final class PantographConfig {
 	public static final class BteGermany {
 		public static final String DEFAULT_URL = "https://map.bte-germany.de";
 		public static final int MIN_REFRESH_SECONDS = 15;
+		public static final String DEFAULT_WORLD_URL = "https://api.buildtheearth.net/api/v1";
+		public static final String DEFAULT_WORLD_PROVIDER = "buildtheearth";
 
 		/** Show the regions on the map (and ask the website for them). */
 		public boolean show = true;
+		/** Show those of the other build teams outside of Germany, too (from buildtheearth.net). */
+		public boolean world = true;
 		/** Tint the regions, not only outline them. */
 		public boolean fill = true;
 		public boolean onMinimap = true;
@@ -67,6 +71,9 @@ public final class PantographConfig {
 		public String clientId = "";
 		/** How often to look for changes while the regions are shown. */
 		public int refreshSeconds = 120;
+		/** API of buildtheearth.net, and what Keycloak calls it as an identity provider. */
+		public String worldUrl = DEFAULT_WORLD_URL;
+		public String worldProvider = DEFAULT_WORLD_PROVIDER;
 	}
 
 	public static final class CustomLayer {
@@ -347,6 +354,9 @@ public final class PantographConfig {
 		if (this.bteGermany == null) this.bteGermany = new BteGermany();
 		this.bteGermany.url = webAddress(this.bteGermany.url, BteGermany.DEFAULT_URL);
 		this.bteGermany.issuer = webAddress(this.bteGermany.issuer, "");
+		this.bteGermany.worldUrl = webAddress(this.bteGermany.worldUrl, BteGermany.DEFAULT_WORLD_URL);
+		this.bteGermany.worldProvider = this.bteGermany.worldProvider == null || this.bteGermany.worldProvider.isBlank()
+				? BteGermany.DEFAULT_WORLD_PROVIDER : this.bteGermany.worldProvider.strip();
 		this.bteGermany.clientId = this.bteGermany.clientId == null ? "" : this.bteGermany.clientId.strip();
 		this.bteGermany.refreshSeconds = Math.clamp(this.bteGermany.refreshSeconds, BteGermany.MIN_REFRESH_SECONDS, 3600);
 

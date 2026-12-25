@@ -55,7 +55,7 @@ class AccountTest {
 
 	private Account loggedIn() {
 		Account account = this.account(this.website.url);
-		account.login(this.website::browse).join();
+		account.login(null, this.website::browse).join();
 		return account;
 	}
 
@@ -68,7 +68,7 @@ class AccountTest {
 		Account account = this.account(this.website.url);
 		assertFalse(account.loggedIn());
 		assertEquals(Account.LOGIN_REQUIRED, failure(account.accessToken()));
-		account.login(this.website::browse).join();
+		account.login(null, this.website::browse).join();
 		assertTrue(account.loggedIn());
 		assertFalse(account.loggingIn());
 		assertEquals("access-1", account.accessToken().join());
@@ -88,7 +88,7 @@ class AccountTest {
 	void asksForTheRightThings() {
 		CompletableFuture<URI> page = new CompletableFuture<>();
 		Account account = this.account(this.website.url);
-		CompletableFuture<Void> login = account.login(page::complete);
+		CompletableFuture<Void> login = account.login(null, page::complete);
 		URI uri = page.join();
 		assertTrue(account.loggingIn());
 		Map<String, String> query = FakeWebsite.query(uri.getRawQuery());
@@ -146,7 +146,7 @@ class AccountTest {
 	@Test
 	void readsAndChangesRegions() {
 		MapApi.Listing listing = this.api.regions(null).join();
-		Region region = listing.regions().getFirst();
+		Region region = listing.regions().all().iterator().next();
 		assertEquals("Fulda", region.city());
 		assertEquals("in_progress", region.status());
 		assertEquals(new GeoPos(50.55, 9.67), region.polygon().getFirst());
@@ -174,5 +174,33 @@ class AccountTest {
 		String url = this.website.url;
 		this.website.close();
 		assertEquals(MapApi.UNREACHABLE, failure(new MapApi(url, this.http, "test").regions(null)));
+	}
+
+	@Test
+	void handsOutTheTokenOfAnIdentityProvider() {
+		Account account = this.loggedIn();
+		assertEquals("world-token", account.providerToken("buildtheearth").join());
+		assertTrue(this.website.requests.contains("GET /realms/test/broker/buildtheearth/token"));
+		this.website.brokerAnswer(400, "User is not associated with identity provider");
+		assertEquals(Account.PROVIDER_NOT_LINKED, failure(account.providerToken("buildtheearth")));
+		this.website.brokerAnswer(403, "Client not authorized to retrieve tokens from identity provider");
+		assertEquals(Account.PROVIDER_NOT_ALLOWED, failure(account.providerToken("buildtheearth")));
+		this.website.brokerAnswer(502, "Unable to refresh token");
+		assertEquals(WorldApi.LOGIN_EXPIRED, failure(account.providerToken("buildtheearth")));
+		assertTrue(account.loggedIn(), "still, to BTE Germany");
+		account.logout();
+		assertEquals(Account.LOGIN_REQUIRED, failure(account.providerToken("buildtheearth")));
+	}
+
+	@Test
+	void logsInWithAGivenProvider() {
+		CompletableFuture<URI> page = new CompletableFuture<>();
+		Account account = this.account(this.website.url);
+		account.login("buildtheearth", page::complete);
+		Map<String, String> query = FakeWebsite.query(page.join().getRawQuery());
+		assertEquals("buildtheearth", query.get("kc_idp_hint"));
+		assertEquals("login", query.get("prompt"));
+		account.cancelLogin();
+		assertEquals(this.website.url + "/realms/test/account/account-security/linked-accounts", account.linkedAccountsPage().join().toString());
 	}
 }

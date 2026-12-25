@@ -40,17 +40,21 @@ public final class DebugScreen extends Screen {
 					(config, value) -> config.bteGermany.clientId = value, value -> !value.contains(" ")),
 			number("Refresh regions (s)", PantographConfig.BteGermany.MIN_REFRESH_SECONDS, 3600, config -> config.bteGermany.refreshSeconds,
 					(config, value) -> config.bteGermany.refreshSeconds = value),
+			new Setting("BuildTheEarth API", PantographConfig.BteGermany.DEFAULT_WORLD_URL, config -> config.bteGermany.worldUrl,
+					(config, value) -> config.bteGermany.worldUrl = value, DebugScreen::isAddress),
+			new Setting("BuildTheEarth login", PantographConfig.BteGermany.DEFAULT_WORLD_PROVIDER, config -> config.bteGermany.worldProvider,
+					(config, value) -> config.bteGermany.worldProvider = value, value -> value.matches("[A-Za-z0-9_-]+")),
 			new Setting("Vector tile server", PantographConfig.VectorMaps.DEFAULT_SERVER, config -> config.vectorMaps.server,
 					(config, value) -> config.vectorMaps.server = value, DebugScreen::isAddress),
 			number("Browser map port", 1024, 65535, config -> config.browser.port, (config, value) -> config.browser.port = value),
 			number("Downloads at once", 1, 8, config -> config.downloads.maxConcurrentDownloads,
 					(config, value) -> config.downloads.maxConcurrentDownloads = value));
 
-	private static final int ROW = 20;
-	private static final int FIELD_HEIGHT = 16;
+	private static final int ROW = 16;
+	private static final int FIELD_HEIGHT = 14;
 	private static final int BUTTON_HEIGHT = 18;
 	private static final int LABEL_WIDTH = 110;
-	private static final int TOP = 24;
+	private static final int TOP = 22;
 	private static final int INVALID = 0xFFFF6060;
 
 	private final List<EditBox> fields = new ArrayList<>();

@@ -2,19 +2,19 @@ package com.alpsbte.pantograph.bteg;
 
 import com.alpsbte.pantograph.map.MapView;
 import com.alpsbte.pantograph.projection.GeoPos;
-import com.alpsbte.pantograph.tiles.TileKey;
 import java.util.List;
 
 /**
- * A region of BTE Germany's map, as its list has it.
+ * A region of BTE Germany's map or of buildtheearth.net, as their lists have it.
  *
  * @param type    "default", "plot" or "event"
- * @param city    may be null
+ * @param world   whether it is one of buildtheearth.net, outside of Germany
+ * @param city    may be null; for one of buildtheearth.net its name, which only its details have
  * @param polygon without the closing point
  * @param outline the polygon in Web Mercator, x and y alternating, each 0..1 across the world
  * @param bounds  of the outline: minX, minY, maxX, maxY
  */
-public record Region(String id, String type, boolean finished, String city, List<GeoPos> polygon, double[] outline, double[] bounds) {
+public record Region(String id, String type, boolean finished, boolean world, String city, List<GeoPos> polygon, double[] outline, double[] bounds) {
 
 	private static final int FINISHED = 0x22C55E;
 	private static final int IN_PROGRESS = 0xF97316;
@@ -22,6 +22,14 @@ public record Region(String id, String type, boolean finished, String city, List
 	private static final int EVENT = 0xEF4444;
 
 	public static Region of(String id, String type, boolean finished, String city, List<GeoPos> polygon) {
+		return of(id, type, finished, false, city, polygon);
+	}
+
+	static Region ofWorld(String id, boolean finished, String name, List<GeoPos> polygon) {
+		return of(id, "default", finished, true, name, polygon);
+	}
+
+	private static Region of(String id, String type, boolean finished, boolean world, String city, List<GeoPos> polygon) {
 		double[] outline = new double[2 * polygon.size()];
 		double[] bounds = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
 		for (int i = 0; i < polygon.size(); i++) {
@@ -34,7 +42,7 @@ public record Region(String id, String type, boolean finished, String city, List
 			bounds[2] = Math.max(bounds[2], x);
 			bounds[3] = Math.max(bounds[3], y);
 		}
-		return new Region(id, type, finished, city, List.copyOf(polygon), outline, bounds);
+		return new Region(id, type, finished, world, city, List.copyOf(polygon), outline, bounds);
 	}
 
 	/** What the website calls its state: a key of the translations, too. */
@@ -72,13 +80,6 @@ public record Region(String id, String type, boolean finished, String city, List
 			}
 		}
 		return inside;
-	}
-
-	/** Whether it comes within {@code margin} (of a tile's side) of a tile, going by its bounds. */
-	boolean near(TileKey tile, double margin) {
-		double perSide = TileKey.tilesPerSide(tile.z());
-		return this.bounds[2] * perSide >= tile.x() - margin && this.bounds[0] * perSide <= tile.x() + 1 + margin
-				&& this.bounds[3] * perSide >= tile.y() - margin && this.bounds[1] * perSide <= tile.y() + 1 + margin;
 	}
 
 	/** A spot in it to go to: its middle, or a corner if that is outside. */

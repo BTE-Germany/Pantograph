@@ -154,7 +154,7 @@ public final class RegionControls {
 	/** For the toolbar button's menu. */
 	public List<MapContextMenu.Entry> toolbarEntries() {
 		List<MapContextMenu.Entry> entries = new ArrayList<>();
-		Component create = this.createReason();
+		Component create = this.createReason(null);
 		entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.menu.draw"), create, () -> this.edit(RegionDraft.empty())));
 		entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.menu.from_selection"),
 				create != null ? create : this.selectionReason(), this::fromSelection));
@@ -164,6 +164,9 @@ public final class RegionControls {
 		} else if (Regions.loggedIn()) {
 			entries.add(new MapContextMenu.Entry(Regions.username() == null ? Component.translatable("pantograph.bteg.menu.logout")
 					: Component.translatable("pantograph.bteg.menu.logout_as", Regions.username()), null, Regions::logout));
+			if (Regions.canConnectWorld()) {
+				entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.world.connect"), null, Regions::connectWorld));
+			}
 		} else {
 			entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.menu.login"), null, Regions::login));
 		}
@@ -181,7 +184,7 @@ public final class RegionControls {
 		if (region != null) {
 			entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.menu.details"), null, () -> this.select(region)));
 		}
-		entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.menu.draw_here"), this.createReason(), () -> {
+		entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.bteg.menu.draw_here"), this.createReason(target), () -> {
 			RegionDraft draft = RegionDraft.empty();
 			draft.add(target);
 			this.edit(draft);
@@ -189,8 +192,8 @@ public final class RegionControls {
 		return entries;
 	}
 
-	private Component createReason() {
-		return this.editing() ? Component.translatable("pantograph.bteg.already_editing") : Regions.createUnavailableReason();
+	private Component createReason(GeoPos where) {
+		return this.editing() ? Component.translatable("pantograph.bteg.already_editing") : Regions.createUnavailableReason(where);
 	}
 
 	private Component selectionReason() {

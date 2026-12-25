@@ -1,23 +1,14 @@
 package com.alpsbte.pantograph.tiles;
 
-import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.time.Year;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * The orthophotos of the German states' survey offices (20 cm per pixel): each has a service of its own for its state, all
- * open data. The states' borders are from the BKG's VG1000 (see THIRD_PARTY_NOTICES.md).
+ * open data.
  */
 final class GermanOrthophotos {
-
-	private static final String BORDERS = "/assets/pantograph/geo/german_states.json";
 
 	private GermanOrthophotos() {}
 
@@ -71,35 +62,12 @@ final class GermanOrthophotos {
 	}
 
 	static TileMosaic mosaic() {
-		Map<String, List<double[][]>> borders = borders();
 		List<TileMosaic.Part> parts = new ArrayList<>();
 		for (State state : states()) {
-			List<double[]> rings = borders.get(state.id()).stream().map(GermanOrthophotos::flat).toList();
-			parts.add(new TileMosaic.Part(state.id(), new GeoArea(rings), state.service(), state.layers(), state.parameters(),
+			parts.add(new TileMosaic.Part(state.id(), GermanBorders.STATES.get(state.id()), state.service(), state.layers(), state.parameters(),
 					state.id().equals("TH"),
 					new Credit(state.credit(), state.brief())));
 		}
 		return new TileMosaic(parts);
-	}
-
-	private static double[] flat(double[][] points) {
-		double[] flat = new double[2 * points.length];
-		for (int i = 0; i < points.length; i++) {
-			flat[2 * i] = points[i][0];
-			flat[2 * i + 1] = points[i][1];
-		}
-		return flat;
-	}
-
-	/** Per state its rings of [lon, lat]. */
-	private static Map<String, List<double[][]>> borders() {
-		try (InputStream in = GermanOrthophotos.class.getResourceAsStream(BORDERS)) {
-			if (in == null) {
-				throw new IllegalStateException("Missing " + BORDERS);
-			}
-			return new Gson().fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), new TypeToken<Map<String, List<double[][]>>>() {}.getType());
-		} catch (IOException e) {
-			throw new IllegalStateException("Could not read " + BORDERS, e);
-		}
 	}
 }

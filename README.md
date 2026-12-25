@@ -23,6 +23,8 @@ Point at a region to see its city and status, or click it for its state, area, n
 
 ![Minimap with regions](docs/images/bteg-minimap.png)
 
+Outside of Germany you see the regions of all the other build teams, from [buildtheearth.net](https://buildtheearth.net/map). You can turn them off in the sidebar, under **BTE Germany**.
+
 ### Create and Edit Regions in the Game
 Log in with your BTE Germany account and manage your regions without leaving Minecraft:
 
@@ -32,6 +34,7 @@ Log in with your BTE Germany account and manage your regions without leaving Min
 - **Snap** to the corners of neighbouring regions, so there are no gaps (hold Shift to turn it off)
 - **Undo** every step, and get a warning if an outline crosses itself or overlaps a trial plot
 - **Mark as finished**, write a description, or delete a region
+- **Outside of Germany**, your regions go to buildtheearth.net, for the build team you choose. Your BTE Germany account needs to be connected to BuildTheEarth for that
 
 ![A region's details, and changing its outline](docs/images/bteg-edit.png)
 
@@ -126,8 +129,14 @@ GitHub Actions builds and tests every push and pull request. To publish a releas
 1. Set `mod_version` in `gradle.properties` and `version` in `extension/manifest.json`, and add a section for the version to `CHANGELOG.md`
 2. Push a tag with the same version, e.g. `git tag v1.2.0 && git push origin v1.2.0`
 
-The regions come from the API of the [BTE Germany map](https://github.com/BTE-Germany/map) (`/api/mod`).
-To use another instance, press Ctrl+Shift+D on the map: this opens the debug settings, with the addresses of the website, Keycloak and the vector tile server.
+The regions come from the API of the [BTE Germany map](https://github.com/BTE-Germany/map) (`/api/mod`), those outside of Germany from the API of [buildtheearth.net](https://github.com/BuildTheEarth/web).
+
+To change regions there, the mod asks Keycloak for the player's BuildTheEarth token (`/broker/buildtheearth/token`). Keycloak hands it out if:
+- the identity provider `buildtheearth` has **Store tokens** on
+- players have the role `read-token` of the client `broker`, and the client `pantograph` has it in its tokens
+- in Keycloak versions after 26.8, the client `pantograph` is allowed to retrieve external tokens of `buildtheearth`
+
+To use another instance, press Ctrl+Shift+D on the map: this opens the debug settings, with the addresses of the website, Keycloak, buildtheearth.net and the vector tile server.
 
 The sources and licenses of all maps are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

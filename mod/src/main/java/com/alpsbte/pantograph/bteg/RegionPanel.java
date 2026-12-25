@@ -120,6 +120,9 @@ final class RegionPanel {
 		if (!selected.equals(this.asked) || this.askedLoggedIn != Regions.loggedIn() && !this.busy) {
 			this.load();
 		}
+		if (this.details != null && this.details.region().world()) {
+			Regions.wantWorldPlayer();
+		}
 		this.hits.clear();
 		this.tooltip = null;
 		Region region = this.details != null ? this.details.region() : Regions.byId(selected);
@@ -202,6 +205,9 @@ final class RegionPanel {
 		RegionDetails about = this.details;
 		List<Component> lines = new ArrayList<>();
 		lines.add(line("status", status(about.region())));
+		if (about.team() != null) {
+			lines.add(line("team", Component.literal(about.team())));
+		}
 		if (about.address() != null) {
 			lines.add(line("address", Component.literal(about.address())));
 		}
@@ -272,7 +278,11 @@ final class RegionPanel {
 					Regions.loggingIn() ? Component.translatable("pantograph.bteg.login.waiting") : null, true, Regions::login));
 			return buttons;
 		}
-		if (!this.details.canEdit()) {
+		if (this.details.region().world() && Regions.canConnectWorld()) {
+			buttons.add(new Button(Component.translatable("pantograph.bteg.world.connect"),
+					Regions.loggingIn() ? Component.translatable("pantograph.bteg.login.waiting") : null, true, Regions::connectWorld));
+		}
+		if (!Regions.mayEdit(this.details)) {
 			return buttons;
 		}
 		Component wait = this.busy ? Component.translatable("pantograph.bteg.edit.saving") : null;

@@ -20,7 +20,7 @@ class RegionTileMakerTest {
 			List.of(new GeoPos(0, 10), new GeoPos(0, 170), new GeoPos(60, 170), new GeoPos(60, 10)));
 
 	private static BufferedImage draw(TileKey key, boolean fill, Region... regions) throws IOException {
-		RegionTileMaker.Result result = new RegionTileMaker(() -> List.of(regions), () -> fill).make(key);
+		RegionTileMaker.Result result = new RegionTileMaker(tile -> List.of(regions), () -> fill).make(key);
 		assertFalse(result.complete(), "not to be kept on disk");
 		return ImageIO.read(new ByteArrayInputStream(result.data()));
 	}
@@ -43,7 +43,6 @@ class RegionTileMakerTest {
 	void showsTinyRegions() throws IOException {
 		Region tiny = Region.of("tiny", "event", false, null, List.of(new GeoPos(50, 8), new GeoPos(50, 8.0001), new GeoPos(50.0001, 8.0001)));
 		TileKey key = new TileKey(6, 33, 21);
-		assertTrue(tiny.near(key, RegionTileMaker.MARGIN));
 		BufferedImage image = draw(key, true, tiny);
 		int red = 0;
 		for (int x = 0; x < image.getWidth(); x++) {
@@ -58,7 +57,6 @@ class RegionTileMakerTest {
 	void knowsWhereRegionsAre() {
 		assertTrue(BIG.contains(new GeoPos(30, 90)));
 		assertFalse(BIG.contains(new GeoPos(61, 90)));
-		assertFalse(BIG.near(new TileKey(1, 0, 1), RegionTileMaker.MARGIN));
 		// A U: its middle is outside.
 		Region u = Region.of("u", "plot", false, null, List.of(new GeoPos(0, 0), new GeoPos(0, 3), new GeoPos(3, 3), new GeoPos(3, 2.9),
 				new GeoPos(0.1, 2.9), new GeoPos(0.1, 0.1), new GeoPos(3, 0.1), new GeoPos(3, 0)));

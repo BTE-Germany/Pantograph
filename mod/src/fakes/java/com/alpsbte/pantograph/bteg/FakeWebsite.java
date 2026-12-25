@@ -43,6 +43,9 @@ public final class FakeWebsite implements AutoCloseable {
 	volatile String accessToken;
 	volatile int expiresIn = 300;
 	public volatile boolean trialPlot = false;
+	/** What Keycloak answers to those who ask for the player's token at buildtheearth.net. */
+	private volatile int brokerStatus = 200;
+	private volatile String brokerMessage;
 
 	public FakeWebsite() throws IOException {
 		this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -65,6 +68,12 @@ public final class FakeWebsite implements AutoCloseable {
 		this.regions.put(id, region);
 		this.version++;
 		return id;
+	}
+
+	/** Has Keycloak not hand out the player's token at buildtheearth.net; or with 200 hand it out again. */
+	public void brokerAnswer(int status, String message) {
+		this.brokerStatus = status;
+		this.brokerMessage = message;
 	}
 
 	/** What the player's browser does: opens the login page, logs in there, and is sent back to the mod. */
@@ -116,6 +125,11 @@ public final class FakeWebsite implements AutoCloseable {
 						this.refreshToken = null;
 					}
 					answer(exchange, 200, new JsonObject());
+				}
+				case "GET /realms/test/broker/buildtheearth/token" -> {
+					JsonObject json = new JsonObject();
+					json.addProperty(this.brokerStatus == 200 ? "access_token" : "errorMessage", this.brokerStatus == 200 ? "world-token" : this.brokerMessage);
+					answer(exchange, this.brokerStatus, json);
 				}
 				case "GET /api/mod/me" -> {
 					JsonObject json = new JsonObject();

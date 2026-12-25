@@ -2,6 +2,7 @@ package com.alpsbte.pantograph.gametest;
 
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.browser.BrowserBridge;
+import com.alpsbte.pantograph.bteg.FakeBuildTheEarth;
 import com.alpsbte.pantograph.bteg.FakeWebsite;
 import com.alpsbte.pantograph.bteg.RegionControls;
 import com.alpsbte.pantograph.bteg.Regions;
@@ -48,16 +49,19 @@ public final class RegionsGameTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		TestKeys.freeMapKey(context);
 		FakePlugin.install();
-		try (FakeWebsite website = new FakeWebsite()) {
+		try (FakeWebsite website = new FakeWebsite(); FakeBuildTheEarth world = new FakeBuildTheEarth()) {
 			Path session = Files.createTempDirectory("pantograph-test").resolve("session.json");
 			website.add("default", true, "Frankfurt am Main", "[[50.1112,8.6800],[50.1112,8.6812],[50.1107,8.6812],[50.1107,8.6800]]");
 			website.add("default", false, "Frankfurt am Main", "[[50.1105,8.6803],[50.1105,8.6811],[50.1101,8.6811]]");
 			website.add("plot", false, null, "[[50.1112,8.6826],[50.1112,8.6832],[50.1109,8.6832],[50.1109,8.6826]]");
 			website.add("event", false, "Berlin", "[[52.52,13.40],[52.52,13.41],[52.51,13.41]]");
+			String someones = world.add(FakeBuildTheEarth.SOMEONE, "Stephansdom", true, "[\"16.3730, 48.2090\", \"16.3742, 48.2090\", \"16.3742, 48.2084\", \"16.3730, 48.2084\"]");
+			String players = world.add(FakeBuildTheEarth.PLAYER, "Graben", false, "[\"16.3700, 48.2090\", \"16.3712, 48.2090\", \"16.3712, 48.2084\", \"16.3700, 48.2084\"]");
 			context.runOnClient(client -> {
 				Pantograph.selectLayer(Pantograph.layers().get(MapLayers.BTEG_DARK));
 				Pantograph.config().bteGermany = new PantographConfig.BteGermany();
 				Pantograph.config().bteGermany.url = website.url;
+				Pantograph.config().bteGermany.worldUrl = world.url;
 				Pantograph.config().grid.show = false;
 				Pantograph.config().minimap = new PantographConfig.Minimap();
 				Regions.configure(Pantograph.config().bteGermany, session);
@@ -82,6 +86,7 @@ public final class RegionsGameTest implements FabricClientGameTest {
 				this.change(context, website, id);
 				this.fromSelection(context, website);
 				this.inTheBrowser(context);
+				this.outsideOfGermany(context, singleplayer, website, world, someones, players);
 				this.debugScreen(context, website);
 				context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 				context.waitForScreen(null);
@@ -236,6 +241,67 @@ public final class RegionsGameTest implements FabricClientGameTest {
 		this.press(context, "pantograph.bteg.edit.save");
 		this.waitForButton(context, "pantograph.bteg.edit_outline");
 		expect(website.regions.size() == before + 1, "saved");
+	}
+
+	/** The regions of buildtheearth.net: looking at someone's, changing and deleting the player's own, and creating one for a build team. */
+	private void outsideOfGermany(ClientGameTestContext context, TestSingleplayerContext singleplayer, FakeWebsite website, FakeBuildTheEarth world,
+			String someones, String players) {
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.runOnClient(client -> client.gui.setScreen(null));
+		website.brokerAnswer(400, "User is not associated with identity provider");
+		double[] xz = context.computeOnClient(client -> blockAt(new GeoPos(48.2082, 16.3721)));
+		singleplayer.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.2f ~ %.2f 45 0", xz[0], xz[1]));
+		context.waitTicks(40);
+		context.getInput().setCursorPos(300, 300);
+		context.runOnClient(Pantograph::openMap);
+		context.waitForScreen(MapScreen.class);
+		this.waitForTiles(context);
+		expect(world.requests.equals(java.util.List.of("GET /claims/geojson")), "asked for the list once, and not yet as the player: " + world.requests);
+
+		// Not connected yet.
+		this.click(context, new GeoPos(48.2087, 16.3706));
+		this.waitForButton(context, "pantograph.bteg.world.connect");
+		expect(context.computeOnClient(client -> regions(client).button("pantograph.bteg.edit_outline")) == null, "nothing to change yet");
+		context.takeScreenshot("pantograph-world-not-connected");
+		website.brokerAnswer(502, "Unable to refresh token");
+		context.runOnClient(client -> Regions.logout());
+		website.brokerAnswer(200, null);
+		this.press(context, "pantograph.bteg.login_to_edit");
+		this.waitForButton(context, "pantograph.bteg.edit_outline");
+		context.takeScreenshot("pantograph-world-own");
+		this.press(context, "pantograph.bteg.finish");
+		this.waitForButton(context, "pantograph.bteg.reopen");
+		expect(world.claims.get(players).get("finished").getAsBoolean() && world.claims.get(players).get("name").getAsString().equals("Graben"), "finished, with its name");
+
+		this.click(context, new GeoPos(48.2087, 16.3736));
+		this.waitForButton(context, "pantograph.bteg.website");
+		context.waitTicks(20);
+		context.takeScreenshot("pantograph-world-someones");
+		expect(context.computeOnClient(client -> regions(client).button("pantograph.bteg.edit_outline")) == null
+				&& context.computeOnClient(client -> regions(client).button("pantograph.bteg.delete")) == null, "only one's own can be changed");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+
+		context.clickScreenButton("pantograph.map.regions");
+		context.waitTicks(3);
+		this.clickEntry(context, "pantograph.bteg.menu.draw");
+		this.click(context, new GeoPos(48.2080, 16.3716));
+		this.click(context, new GeoPos(48.2080, 16.3726));
+		this.click(context, new GeoPos(48.2083, 16.3726));
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		this.press(context, "pantograph.bteg.world.team");
+		context.takeScreenshot("pantograph-world-create");
+		int before = website.regions.size();
+		this.press(context, "pantograph.bteg.edit.save");
+		this.waitForButton(context, "pantograph.bteg.delete");
+		expect(world.claims.size() == 3 && website.regions.size() == before, "created at buildtheearth.net only");
+		expect(world.claims.values().stream().anyMatch(claim -> claim.get("team").getAsString().equals("team-alps")), "for the second team");
+		this.waitForTiles(context);
+		context.takeScreenshot("pantograph-world-created");
+		this.press(context, "pantograph.bteg.delete");
+		this.press(context, "pantograph.bteg.delete_confirm");
+		context.waitFor(client -> world.claims.size() == 2, 100);
+		expect(world.claims.containsKey(someones) && world.claims.containsKey(players), "the others are still there");
 	}
 
 	private void inTheBrowser(ClientGameTestContext context) {
